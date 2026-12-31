@@ -62,4 +62,14 @@ class CfMetricsAgentTest {
         assertEquals("", output);
     }
 
+    @Test
+    void warnsWhenNoEmitterCanSendVirtualThreadMetrics() {
+        MetricEmitter throughputOnly = mock(MetricEmitter.class);
+        Arguments enabled = Arguments.parseArgs("enableVirtualThreadMetrics");
+
+        String output = StandardOut.capture(() -> CfMetricsAgent.warnWhenGaugesCannotBeSent(enabled, List.of(throughputOnly)));
+
+        assertTrue(output.contains("[WARN]"), output);
+    }
+
 }

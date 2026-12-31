@@ -34,6 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 import static io.github.rabobank.cme.domain.ApplicationInfo.extractApplicationInfo;
@@ -160,9 +161,7 @@ public class CfMetricsAgent {
 
         RequestsPerSecond requestsPerSecond = createRequestsPerSecond(args.type());
 
-        Supplier<List<Gauge>> gauges = args.isEnableMemoryMetrics()
-                ? new MemoryMetrics(ManagementFactory.getPlatformMBeanServer())
-                : List::of;
+        Supplier<List<Gauge>> gauges = createGauges(args);
 
         MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters, gauges);
 
@@ -178,9 +177,23 @@ public class CfMetricsAgent {
     }
 
     static void warnWhenGaugesCannotBeSent(Arguments args, List<MetricEmitter> emitters) {
-        if (args.isEnableMemoryMetrics() && emitters.stream().noneMatch(MetricEmitter::supportsGauges)) {
-            log.warn("enableMemoryMetrics has no effect: memory metrics need an OTLP endpoint or enableLogEmitter, the auto-scaler does not get them.");
+        boolean gaugesRequested = args.isEnableMemoryMetrics() || args.isEnableVirtualThreadMetrics();
+        if (gaugesRequested && emitters.stream().noneMatch(MetricEmitter::supportsGauges)) {
+            log.warn("The enabled extra metrics are not sent: they need an OTLP endpoint or enableLogEmitter, the auto-scaler does not get them.");
         }
+    }
+
+    private static Supplier<List<Gauge>> createGauges(Arguments args) {
+        List<Supplier<List<Gauge>>> sources = new ArrayList<>();
+        if (args.isEnableMemoryMetrics()) {
+            sources.add(new MemoryMetrics(ManagementFactory.getPlatformMBeanServer()));
+        }
+        if (args.isEnableVirtualThreadMetrics()) {
+            sources.add(new VirtualThreadMetrics(ManagementFactory.getPlatformMBeanServer()));
+        }
+        return () -> sources.stream()
+                .flatMap(source -> source.get().stream())
+                .collect(Collectors.toList());
     }
 
     private MtlsInfo getMtlsInfo(AutoScalerInfo autoScalerInfo) {

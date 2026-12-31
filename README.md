@@ -83,6 +83,7 @@ The following settings are available:
 - `enableLogEmitter`: Enable logging of emitted metrics. Default is false. To enable just add `--enableLogEmitter` without value.
 - `disableAgent`: Disable the agent completely. Default is false. To disable just add `--disableAgent` without value.
 - `enableMemoryMetrics`: Also emit memory metrics, see [Memory metrics](#memory-metrics). Default is false.
+- `enableVirtualThreadMetrics`: Also emit virtual thread metrics, see [Virtual thread metrics](#virtual-thread-metrics). Default is false.
 
 Run with debug enabled to see stacktraces of exceptions.
 
@@ -99,6 +100,16 @@ Do not add `direct_memory_used` and `native_memory_other` up: they overlap.
 To tune direct memory, change `-XX:MaxDirectMemorySize` and leave `io.netty.maxDirectMemory` unset. Values are sampled once per interval, so leave headroom for short peaks.
 
 When Netty counts its own memory (the cases where `direct_memory_used` misses it), it applies the same limit separately, so off-heap use can reach twice the limit. Use `native_memory_other` there. See the [Netty documentation](https://github.com/netty/netty/wiki/Java-24-and-sun.misc.Unsafe).
+
+## Virtual thread metrics
+
+With `enableVirtualThreadMetrics` these metrics of the virtual thread scheduler are sent to the OTLP endpoint and the log emitter, not to the auto-scaler. They need Java 24 or newer, on older versions nothing is sent.
+
+- `vt_carrier_threads`: the number of carrier threads.
+- `vt_mounted`: an estimate of the virtual threads running on a carrier thread.
+- `vt_queued`: an estimate of the virtual threads waiting for a carrier thread. A value that stays high means the carrier threads cannot keep up.
+
+A virtual thread that waits, for example for I/O, and has left its carrier thread is in neither of the last two.
 
 ## Env variables
 
