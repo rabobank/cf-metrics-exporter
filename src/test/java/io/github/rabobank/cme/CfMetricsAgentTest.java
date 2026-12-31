@@ -72,4 +72,14 @@ class CfMetricsAgentTest {
         assertTrue(output.contains("[WARN]"), output);
     }
 
+    @Test
+    void warnsWhenNoEmitterCanSendRequestMetrics() {
+        MetricEmitter throughputOnly = mock(MetricEmitter.class);
+        Arguments enabled = Arguments.parseArgs("enableRequestMetrics");
+
+        String output = StandardOut.capture(() -> CfMetricsAgent.warnWhenGaugesCannotBeSent(enabled, List.of(throughputOnly)));
+
+        assertTrue(output.contains("[WARN]"), output);
+    }
+
 }

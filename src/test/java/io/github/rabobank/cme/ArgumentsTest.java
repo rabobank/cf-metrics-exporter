@@ -64,4 +64,10 @@ class ArgumentsTest {
         assertTrue(Arguments.parseArgs("enableVirtualThreadMetrics").isEnableVirtualThreadMetrics());
     }
 
+    @Test
+    void parseArgsEnableRequestMetrics() {
+        assertFalse(Arguments.parseArgs().isEnableRequestMetrics());
+        assertTrue(Arguments.parseArgs("enableRequestMetrics").isEnableRequestMetrics());
+    }
+
 }

@@ -50,7 +50,7 @@ class SpringRequestRpsTransformerTest implements Opcodes {
         // In a real JVM, the agent would retransform already loaded classes.
         // Here we simulate that behavior by invoking the transformer directly on the original bytes
         // and then defining the transformed class in a fresh ClassLoader.
-        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer();
+        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer(false);
         byte[] retransformed = transformer.transform(null, internalName, alreadyLoaded, null, original);
         Class<?> retransformedClass = new TestClassLoader().define(internalName.replace('/', '.'), retransformed);
 
@@ -73,7 +73,7 @@ class SpringRequestRpsTransformerTest implements Opcodes {
         byte[] original = generateClassWithVoidMethod(internalName, "doService");
 
         // Transform the class bytes using our ASM transformer
-        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer();
+        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer(false);
         byte[] transformed = transformer.transform(null, internalName, null, null, original);
 
         Class<?> cls = new TestClassLoader().define(internalName.replace('/', '.'), transformed);
@@ -95,7 +95,7 @@ class SpringRequestRpsTransformerTest implements Opcodes {
         byte[] original = generateClassWithVoidMethod(internalName, "handle");
 
         // Transform the class bytes using our ASM transformer
-        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer();
+        SpringRequestRPS.SpringRequestRpsTransformer transformer = new SpringRequestRPS.SpringRequestRpsTransformer(false);
         byte[] transformed = transformer.transform(null, internalName, null, null, original);
 
         Class<?> cls = new TestClassLoader().define(internalName.replace('/', '.'), transformed);

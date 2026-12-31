@@ -33,6 +33,7 @@ public class Arguments {
     private boolean disableAgent = false;
     private boolean enableMemoryMetrics = false;
     private boolean enableVirtualThreadMetrics = false;
+    private boolean enableRequestMetrics = false;
 
     public static void print(String message) {
         System.err.println(message);
@@ -73,6 +74,10 @@ public class Arguments {
         }
         if (matches(arg, "--enableVirtualThreadMetrics", "enableVirtualThreadMetrics")) {
             arguments.enableVirtualThreadMetrics = true;
+            return true;
+        }
+        if (matches(arg, "--enableRequestMetrics", "enableRequestMetrics")) {
+            arguments.enableRequestMetrics = true;
             return true;
         }
         if (matches(arg, "--disableAgent", "disableAgent")) {
@@ -121,6 +126,7 @@ public class Arguments {
                 ", disableAgent=" + disableAgent +
                 ", enableMemoryMetrics=" + enableMemoryMetrics +
                 ", enableVirtualThreadMetrics=" + enableVirtualThreadMetrics +
+                ", enableRequestMetrics=" + enableRequestMetrics +
                 '}';
     }
 
@@ -162,6 +168,10 @@ public class Arguments {
 
     public boolean isEnableVirtualThreadMetrics() {
         return enableVirtualThreadMetrics;
+    }
+
+    public boolean isEnableRequestMetrics() {
+        return enableRequestMetrics;
     }
 }
 

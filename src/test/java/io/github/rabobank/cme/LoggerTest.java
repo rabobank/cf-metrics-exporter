@@ -17,6 +17,8 @@ package io.github.rabobank.cme;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 class LoggerTest {
 
     @Test
@@ -24,5 +26,14 @@ class LoggerTest {
         Logger logger = Logger.getLogger(LoggerTest.class);
         Logger.enableDebug();
         logger.debug("debug message", null, null);
+    }
+
+    @Test
+    void errorWithPercentInExceptionText() {
+        Logger logger = Logger.getLogger(LoggerTest.class);
+
+        String output = StandardOut.capture(() -> logger.error("Cannot reach %s.", new IllegalStateException("bad path /a%20b %s"), "host"));
+
+        assertTrue(output.contains("[ERROR] cf-metrics-exporter:LoggerTest: Cannot reach host. Error: java.lang.IllegalStateException: bad path /a%20b %s"), output);
     }
 }

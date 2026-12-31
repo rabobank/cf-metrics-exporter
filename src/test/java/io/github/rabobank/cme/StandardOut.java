@@ -20,12 +20,12 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
-final class StandardOut {
+public final class StandardOut {
 
     private StandardOut() {
     }
 
-    static String capture(Runnable action) {
+    public static String capture(Runnable action) {
         PrintStream original = System.out;
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(1024);
         System.setOut(new PrintStream(bytes, true, StandardCharsets.UTF_8));

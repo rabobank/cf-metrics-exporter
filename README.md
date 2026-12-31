@@ -82,6 +82,7 @@ The following settings are available:
 - `environmentVarName`: The name of the environment variable to use to extract the value for the environment (e.g `CF_ENVIRONMENT` where for example `CF_ENVIROMENT=test` in the env settings). 
 - `enableLogEmitter`: Enable logging of emitted metrics. Default is false. To enable just add `--enableLogEmitter` without value.
 - `disableAgent`: Disable the agent completely. Default is false. To disable just add `--disableAgent` without value.
+- `enableRequestMetrics`: Also emit request metrics, see [Request metrics](#request-metrics). Default is false.
 - `enableMemoryMetrics`: Also emit memory metrics, see [Memory metrics](#memory-metrics). Default is false.
 - `enableVirtualThreadMetrics`: Also emit virtual thread metrics, see [Virtual thread metrics](#virtual-thread-metrics). Default is false.
 
@@ -110,6 +111,12 @@ With `enableVirtualThreadMetrics` these metrics of the virtual thread scheduler 
 - `vt_queued`: an estimate of the virtual threads waiting for a carrier thread. A value that stays high means the carrier threads cannot keep up.
 
 A virtual thread that waits, for example for I/O, and has left its carrier thread is in neither of the last two.
+
+## Request metrics
+
+With `enableRequestMetrics` this metric is sent to the OTLP endpoint and the log emitter, not to the auto-scaler. It needs `rpsType=spring-request`, the default.
+
+- `requests_in_flight`: the requests that Spring MVC is handling at the moment of sampling. It is only sent after the first request has been counted. WebFlux requests are not counted. Asynchronous MVC requests count only until the controller method returns, and are counted again during their dispatch. A forward or include counts as an extra request.
 
 ## Env variables
 

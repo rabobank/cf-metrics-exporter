@@ -68,20 +68,17 @@ public final class Logger {
     }
 
     private void println(String prefix, String message, Throwable throwable, Object... args) {
+        // format before adding the exception text, which may contain % characters
+        String formatted = args.length > 0 ? String.format(message, args) : message;
         StringBuilder messageWithThrowable = new StringBuilder(256);
-        messageWithThrowable.append(message).append(" Error: ").append(throwable);
+        messageWithThrowable.append(formatted).append(" Error: ").append(throwable);
 
         Throwable cause = throwable.getCause();
         while (cause != null) {
             messageWithThrowable.append(" Caused by: ").append(cause);
             cause = cause.getCause();
         }
-        if (args.length > 0) {
-            message = String.format(messageWithThrowable.toString(), args);
-        } else {
-            message = messageWithThrowable.toString();
-        }
-        System.out.println(prefix + " " + className + ": " + message);
+        System.out.println(prefix + " cf-metrics-exporter:" + className + ": " + messageWithThrowable);
         if (isDebugEnabled()) {
             throwable.printStackTrace(System.out);
         }

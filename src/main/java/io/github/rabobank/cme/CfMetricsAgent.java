@@ -177,7 +177,9 @@ public class CfMetricsAgent {
     }
 
     static void warnWhenGaugesCannotBeSent(Arguments args, List<MetricEmitter> emitters) {
-        boolean gaugesRequested = args.isEnableMemoryMetrics() || args.isEnableVirtualThreadMetrics();
+        boolean gaugesRequested = args.isEnableMemoryMetrics()
+                || args.isEnableVirtualThreadMetrics()
+                || args.isEnableRequestMetrics();
         if (gaugesRequested && emitters.stream().noneMatch(MetricEmitter::supportsGauges)) {
             log.warn("The enabled extra metrics are not sent: they need an OTLP endpoint or enableLogEmitter, the auto-scaler does not get them.");
         }
@@ -190,6 +192,13 @@ public class CfMetricsAgent {
         }
         if (args.isEnableVirtualThreadMetrics()) {
             sources.add(new VirtualThreadMetrics(ManagementFactory.getPlatformMBeanServer()));
+        }
+        if (args.isEnableRequestMetrics()) {
+            if (args.type() == RequestsPerSecondType.SPRING_REQUEST) {
+                sources.add(SpringRequestRPS::requestsInFlightGauges);
+            } else {
+                log.info("Request metrics need rpsType spring-request, no request metrics for %s.", args.type());
+            }
         }
         return () -> sources.stream()
                 .flatMap(source -> source.get().stream())
@@ -294,11 +303,11 @@ public class CfMetricsAgent {
         return parsedUri;
     }
 
-    private static Initializer createInitializer(RequestsPerSecondType type, Instrumentation instrumentation) {
-        if (type == RequestsPerSecondType.SPRING_REQUEST) {
+    private static Initializer createInitializer(Arguments args, Instrumentation instrumentation) {
+        if (args.type() == RequestsPerSecondType.SPRING_REQUEST) {
             return () -> {
                 log.info("Spring instrumentation enabled");
-                SpringRequestRPS.initializeSpringInstrumentation(instrumentation);
+                SpringRequestRPS.initializeSpringInstrumentation(instrumentation, args.isEnableRequestMetrics());
             };
         }
         return () -> log.info("Spring instrumentation not enabled");
@@ -317,7 +326,7 @@ public class CfMetricsAgent {
 
             Arguments parsedArguments = Arguments.parseArgs(argsArray);
 
-            Initializer initializer = createInitializer(parsedArguments.type(), instrumentation);
+            Initializer initializer = createInitializer(parsedArguments, instrumentation);
 
             cfMetricsExporter.start(parsedArguments, initializer);
 
