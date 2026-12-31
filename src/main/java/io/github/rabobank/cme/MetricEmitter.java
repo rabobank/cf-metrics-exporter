@@ -25,6 +25,7 @@ public interface MetricEmitter {
      * Emitters that only support throughput, like the auto-scaler, ignore gauges.
      */
     default void emitGauges(List<Gauge> gauges) {
+        // ignored by emitters that do not support gauges
     }
 
     default boolean supportsGauges() {
