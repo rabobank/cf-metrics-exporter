@@ -15,6 +15,7 @@
  */
 package io.github.rabobank.cme.rps;
 
+import io.github.rabobank.cme.Gauge;
 import io.github.rabobank.cme.Logger;
 import org.objectweb.asm.*;
 import org.objectweb.asm.commons.AdviceAdapter;
@@ -23,6 +24,8 @@ import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.net.URL;
 import java.security.ProtectionDomain;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -31,6 +34,8 @@ public class SpringRequestRPS implements RequestsPerSecond {
     public static final Logger log = Logger.getLogger(SpringRequestRPS.class);
 
     private static final AtomicInteger REQUEST_COUNTER = new AtomicInteger(0);
+    private static final AtomicInteger REQUESTS_IN_FLIGHT = new AtomicInteger(0);
+    private static final AtomicBoolean IN_FLIGHT_INSTRUMENTED = new AtomicBoolean(false);
     private static final AtomicLong LAST_RESET_TIME = new AtomicLong(System.currentTimeMillis());
     @SuppressWarnings("PMD.AvoidUsingVolatile") // volatile is needed for cross-thread visibility of currentRps
     private static volatile int currentRps = 0;
@@ -39,10 +44,10 @@ public class SpringRequestRPS implements RequestsPerSecond {
     // Ensure we only run the expensive retransformation pass once to avoid double-instrumentation
     private static final AtomicBoolean RETRANSFORM_EXECUTED = new AtomicBoolean(false);
 
-    public static void initializeSpringInstrumentation(Instrumentation instrumentation) {
+    public static void initializeSpringInstrumentation(Instrumentation instrumentation, boolean trackInFlight) {
         try {
             log.debug("Initializing Spring instrumentation");
-            registerTransformer(instrumentation);
+            registerTransformer(instrumentation, trackInFlight);
             attemptRetransformation(instrumentation);
             log.info("Spring instrumentation initialized");
         } catch (Exception e) {
@@ -51,12 +56,12 @@ public class SpringRequestRPS implements RequestsPerSecond {
         }
     }
 
-    private static void registerTransformer(Instrumentation instrumentation) {
+    private static void registerTransformer(Instrumentation instrumentation, boolean trackInFlight) {
         if (!TRANSFORMER_INSTALLED.compareAndSet(false, true)) {
             log.debug("Spring transformer already registered, skipping duplicate registration");
             return;
         }
-        SpringRequestRpsTransformer transformer = new SpringRequestRpsTransformer();
+        SpringRequestRpsTransformer transformer = new SpringRequestRpsTransformer(trackInFlight);
         instrumentation.addTransformer(transformer, true);
         log.debug("Spring transformer registered (canRetransform=true)");
     }
@@ -120,11 +125,36 @@ public class SpringRequestRPS implements RequestsPerSecond {
         REQUEST_COUNTER.incrementAndGet();
     }
 
+    public static void requestStarted() {
+        REQUESTS_IN_FLIGHT.incrementAndGet();
+    }
+
+    public static void requestFinished() {
+        REQUESTS_IN_FLIGHT.decrementAndGet();
+    }
+
+    public static int requestsInFlight() {
+        return REQUESTS_IN_FLIGHT.get();
+    }
+
+    // no gauge at all is clearer than a constant 0 when requests are not counted, for example with WebFlux
+    public static List<Gauge> requestsInFlightGauges() {
+        return IN_FLIGHT_INSTRUMENTED.get()
+                ? List.of(new Gauge("requests_in_flight", requestsInFlight(), "{request}"))
+                : List.of();
+    }
+
     // ASM-based transformer
     public static class SpringRequestRpsTransformer implements ClassFileTransformer {
 
         public static final String DISPATCHER_SERVLET_CLASS_PATH = "org/springframework/web/servlet/DispatcherServlet";
         public static final String REACTIVE_DISPATCHER_HANDLER_PATH = "org/springframework/web/reactive/DispatcherHandler";
+
+        private final boolean trackInFlight;
+
+        public SpringRequestRpsTransformer(boolean trackInFlight) {
+            this.trackInFlight = trackInFlight;
+        }
 
         @Override
         @SuppressWarnings("PMD.ReturnEmptyCollectionRatherThanNull") // null means: did not transform class, see javadoc
@@ -145,6 +175,9 @@ public class SpringRequestRPS implements RequestsPerSecond {
             String methodName = DISPATCHER_SERVLET_CLASS_PATH.equals(className) ? "doService" : "handle";
 
             log.info("Transforming class '%s' method '%s'", className, methodName);
+            if (trackInFlight && REACTIVE_DISPATCHER_HANDLER_PATH.equals(className)) {
+                log.info("requests_in_flight does not count WebFlux requests.");
+            }
             return transformClass(className, classfileBuffer, methodName);
         }
 
@@ -160,60 +193,138 @@ public class SpringRequestRPS implements RequestsPerSecond {
                     String.valueOf(codeSource), String.valueOf(classBeingRedefined != null));
         }
 
+        private static Object[] parameterFrame(String internalClassName, int access, String desc) {
+            List<Object> locals = new ArrayList<>();
+            if ((access & Opcodes.ACC_STATIC) == 0) {
+                locals.add(internalClassName);
+            }
+            for (Type type : Type.getArgumentTypes(desc)) {
+                locals.add(frameType(type));
+            }
+            return locals.toArray();
+        }
+
+        private static Object frameType(Type type) {
+            switch (type.getSort()) {
+                case Type.LONG:
+                    return Opcodes.LONG;
+                case Type.DOUBLE:
+                    return Opcodes.DOUBLE;
+                case Type.FLOAT:
+                    return Opcodes.FLOAT;
+                case Type.ARRAY:
+                    return type.getDescriptor();
+                case Type.OBJECT:
+                    return type.getInternalName();
+                default:
+                    return Opcodes.INTEGER;
+            }
+        }
+
+        @SuppressWarnings("PMD.ReturnEmptyCollectionRatherThanNull") // null means: did not transform class
         private byte[] transformClass(String internalClassName, byte[] classfileBuffer, String methodName) {
             log.debug("Starting transformation of class %s for method %s", internalClassName, methodName);
-            ClassReader classReader = new ClassReader(classfileBuffer);
-            // Use COMPUTE_MAXS to avoid ClassWriter frame recomputation that may require
-            // application class loading (getCommonSuperClass). We also expand frames in
-            // the reader/accept path to satisfy LocalVariablesSorter/AdviceAdapter.
-            ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
-            ClassVisitor classVisitor = new ClassVisitor(Opcodes.ASM9, classWriter) {
-                private boolean injected;
-
-                @Override
-                public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
-                    log.trace("Visiting method %s#%s", internalClassName, name);
-                    MethodVisitor mv = super.visitMethod(access, name, desc, signature, exceptions);
-                    if (name.equals(methodName)) {
-                        // Skip abstract or native methods (no bytecode to modify)
-                        if ((access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
-                            log.debug("Skipping method '%s' in %s because it is abstract/native", name, internalClassName);
-                            return mv;
-                        }
-                        return new AdviceAdapter(Opcodes.ASM9, mv, access, name, desc) {
-                            @Override
-                            protected void onMethodEnter() {
-                                log.debug("Injecting call to incrementRequestCount into %s#%s", internalClassName, methodName);
-                                mv.visitMethodInsn(Opcodes.INVOKESTATIC,
-                                        "io/github/rabobank/cme/rps/SpringRequestRPS",
-                                        "incrementRequestCount",
-                                        "()V",
-                                        false);
-                                injected = true;
-                            }
-                        };
-                    }
-                    return mv;
-                }
-
-                @Override
-                public void visitEnd() {
-                    super.visitEnd();
-                    if (injected) {
-                        log.trace("Injected call to incrementRequestCount into %s#%s", internalClassName, methodName);
-                    } else {
-                        log.trace("No injection performed for method '%s' in %s (method not found or not eligible)", methodName, internalClassName);
-                    }
-                }
-            };
+            // the JVM silently ignores exceptions thrown by a transformer, so catch and log all of them
             try {
+                ClassReader classReader = new ClassReader(classfileBuffer);
+                // Use COMPUTE_MAXS to avoid ClassWriter frame recomputation that may require
+                // application class loading (getCommonSuperClass). We also expand frames in
+                // the reader/accept path to satisfy LocalVariablesSorter/AdviceAdapter.
+                ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+                ClassVisitor classVisitor = new ClassVisitor(Opcodes.ASM9, classWriter) {
+                    private boolean injected;
+
+                    @Override
+                    public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+                        log.trace("Visiting method %s#%s", internalClassName, name);
+                        MethodVisitor mv = super.visitMethod(access, name, desc, signature, exceptions);
+                        if (name.equals(methodName)) {
+                            // Skip abstract or native methods (no bytecode to modify)
+                            if ((access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+                                log.debug("Skipping method '%s' in %s because it is abstract/native", name, internalClassName);
+                                return mv;
+                            }
+                            // the reactive handler returns before the request is done, so it cannot be tracked this way
+                            boolean track = trackInFlight && DISPATCHER_SERVLET_CLASS_PATH.equals(internalClassName);
+                            return new AdviceAdapter(Opcodes.ASM9, mv, access, name, desc) {
+                                private final Label bodyStart = new Label();
+
+                                @Override
+                                protected void onMethodEnter() {
+                                    log.debug("Injecting call to incrementRequestCount into %s#%s", internalClassName, methodName);
+                                    mv.visitMethodInsn(Opcodes.INVOKESTATIC,
+                                            "io/github/rabobank/cme/rps/SpringRequestRPS",
+                                            "incrementRequestCount",
+                                            "()V",
+                                            false);
+                                    injected = true;
+                                    if (track) {
+                                        invokeCounter("requestStarted");
+                                        mv.visitLabel(bodyStart);
+                                    }
+                                }
+
+                                @Override
+                                protected void onMethodExit(int opcode) {
+                                    // exceptions are handled by the catch-all block of visitMaxs
+                                    if (track && opcode != Opcodes.ATHROW) {
+                                        invokeCounter("requestFinished");
+                                    }
+                                }
+
+                                @Override
+                                public void visitMaxs(int maxStack, int maxLocals) {
+                                    if (track) {
+                                        addCatchAllHandler();
+                                    }
+                                    super.visitMaxs(maxStack, maxLocals);
+                                }
+
+                                // count down and rethrow when any exception leaves the method
+                                private void addCatchAllHandler() {
+                                    Label handler = new Label();
+                                    mv.visitTryCatchBlock(bodyStart, handler, handler, null);
+                                    mv.visitLabel(handler);
+                                    Object[] locals = parameterFrame(internalClassName, access, desc);
+                                    mv.visitFrame(Opcodes.F_NEW, locals.length, locals, 1, new Object[]{"java/lang/Throwable"});
+                                    invokeCounter("requestFinished");
+                                    mv.visitInsn(Opcodes.ATHROW);
+                                }
+
+                                private void invokeCounter(String method) {
+                                    mv.visitMethodInsn(Opcodes.INVOKESTATIC,
+                                            "io/github/rabobank/cme/rps/SpringRequestRPS",
+                                            method,
+                                            "()V",
+                                            false);
+                                }
+                            };
+                        }
+                        return mv;
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        super.visitEnd();
+                        if (injected) {
+                            log.trace("Injected call to incrementRequestCount into %s#%s", internalClassName, methodName);
+                        } else {
+                            log.trace("No injection performed for method '%s' in %s (method not found or not eligible)", methodName, internalClassName);
+                        }
+                    }
+                };
                 // EXPAND_FRAMES is required when using LocalVariablesSorter/AdviceAdapter
                 // to ensure expanded stack map frames are provided to visitors.
                 classReader.accept(classVisitor, ClassReader.EXPAND_FRAMES);
-            } catch (Exception t) {
-                log.error("Failed to transform class %s: %s", internalClassName, t);
+                byte[] transformed = classWriter.toByteArray();
+                if (trackInFlight && DISPATCHER_SERVLET_CLASS_PATH.equals(internalClassName)) {
+                    IN_FLIGHT_INSTRUMENTED.set(true);
+                }
+                return transformed;
+            } catch (Exception | LinkageError t) {
+                log.error("Failed to transform class %s, it is left unchanged: %s", internalClassName, t);
+                return null;
             }
-            return classWriter.toByteArray();
         }
     }
 
