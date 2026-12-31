@@ -1,8 +1,8 @@
 ## Release process
 
 This repository uses a GitHub Actions workflow to build and publish releases.
-It does not perform any commits or tag moves on your behalf. 
-CI will fail fast if the version in `.mvn/maven.config` does not match the release tag, and you are expected to make any necessary version changes manually.
+It does not perform any commits or tag moves on your behalf.
+The release tag is the only source of the release version.
 
 Workflows:
 - Prepare Release (pre-tag): `.github/workflows/prepare-release.yml` (optional helper; do not rely on CI to push commits)
@@ -10,35 +10,23 @@ Workflows:
 
 Versioning rules
 - Tags must NOT start with a leading "v". Use plain semantic versions like `1.2.3`.
-- When building from a tag, the project version is sourced from `.mvn/maven.config` via `-Drevision=<tag>`, and `pom.xml` uses `<version>${revision}</version>`.
-- After a release is published, you must manually bump the main branch to the next `-SNAPSHOT` version.
+- `pom.xml` uses `<version>${revision}</version>`. The release workflow passes `-Drevision=<tag>`.
+- All other builds use the default `LOCAL-SNAPSHOT`. There is no version to bump before or after a release.
+- To build a tag yourself with its release version, run `./mvnw clean package -Drevision=1.2.3`.
 
 Standard flow
 1) Prepare the release (pre-tag)
-    - Ensure .mvn/maven.config contains exactly one line with the intended release revision, for example:
-      `-Drevision=1.2.3`
-    - Create and push an annotated Git tag that matches the revision in `.mvn/maven.config` (example: `1.2.3`).
+    - Ensure `CHANGELOG.md` on main has a section for the version, for example `### 1.2.3: January 2027`.
+    - Create and push an annotated Git tag for the version (example: `1.2.3`).
     - Optionally, create a draft GitHub Release for that tag with the desired notes.
 
 2) Publish the GitHub Release
     - Publishing triggers the "Release" workflow (on: release: published).
 
 3) Publish and deploy (performed by CI)
-    - CI checks out the tag and verifies that `.mvn/maven.config` contains `-Drevision=<tag>`.
-    - If the value does not match the tag, the workflow fails and prints instructions to fix and retry. No commits or tag moves are performed by CI.
-    - If it matches, CI builds and deploys artifacts to Maven Central with the release profile and attaches the built JAR to the GitHub Release.
-
-4) After the release (manual)
-    - Manually bump main to the next development version, e.g. `1.3.0-SNAPSHOT`:
-
-```shell
-git checkout main
-echo "-Drevision=1.3.0-SNAPSHOT" > .mvn/maven.config
-git commit -am "chore: set next development version to 1.3.0-SNAPSHOT"
-git push origin main
-```
+    - CI checks out the tag and verifies the tag format and the `CHANGELOG.md` section.
+    - If a check fails, the workflow fails and prints the reason. No commits or tag moves are performed by CI.
+    - If the checks pass, CI builds and deploys artifacts to Maven Central with the release profile and attaches the built JAR to the GitHub Release.
 
 Notes
 - CI will not create commits, move tags, or push to branches.
-- If the tag does not match the revision in `.mvn/maven.config`, fix the file in your repository and re-run the release.
-
