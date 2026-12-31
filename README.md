@@ -82,8 +82,23 @@ The following settings are available:
 - `environmentVarName`: The name of the environment variable to use to extract the value for the environment (e.g `CF_ENVIRONMENT` where for example `CF_ENVIROMENT=test` in the env settings). 
 - `enableLogEmitter`: Enable logging of emitted metrics. Default is false. To enable just add `--enableLogEmitter` without value.
 - `disableAgent`: Disable the agent completely. Default is false. To disable just add `--disableAgent` without value.
+- `enableMemoryMetrics`: Also emit memory metrics, see [Memory metrics](#memory-metrics). Default is false.
 
 Run with debug enabled to see stacktraces of exceptions.
+
+## Memory metrics
+
+With `enableMemoryMetrics` these metrics are sent to the OTLP endpoint and the log emitter, not to the auto-scaler. Values are in bytes.
+
+- `direct_memory_used`: the JMX `direct` buffer pool. It does not include all off-heap memory: it can miss memory allocated by Netty (with `Unsafe` enabled, or Netty 4.2 on Java 25) and by `Arena` on newer Java versions.
+- `direct_memory_max`: the limit of the JDK for direct memory: `-XX:MaxDirectMemorySize`, or the max heap size when that is not set.
+- `native_memory_other`: the committed `Other` category of Native Memory Tracking, which does include that memory. Only sent when the application runs with `-XX:NativeMemoryTracking=summary`, for example via `JAVA_OPTS`. Native Memory Tracking adds some overhead.
+
+Do not add `direct_memory_used` and `native_memory_other` up: they overlap.
+
+To tune direct memory, change `-XX:MaxDirectMemorySize` and leave `io.netty.maxDirectMemory` unset. Values are sampled once per interval, so leave headroom for short peaks.
+
+When Netty counts its own memory (the cases where `direct_memory_used` misses it), it applies the same limit separately, so off-heap use can reach twice the limit. Use `native_memory_other` there. See the [Netty documentation](https://github.com/netty/netty/wiki/Java-24-and-sun.misc.Unsafe).
 
 ## Env variables
 

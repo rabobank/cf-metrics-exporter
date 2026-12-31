@@ -19,6 +19,7 @@ import io.github.rabobank.cme.rps.RequestsPerSecond;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.mockito.Mockito.*;
 
@@ -85,5 +86,72 @@ class MetricsProcessorTest {
         processor.tick();
         // Then
         verifyNoInteractions(emitter1, emitter2);
+    }
+
+    @Test
+    void emitsGaugesWhenRpsIsNotAvailable() {
+        // Given
+        when(rps.rps()).thenReturn(-1);
+        Gauge gauge = new Gauge("direct_memory_used", 1024, "By");
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), () -> List.of(gauge));
+        // When
+        processor.tick();
+        // Then
+        verify(emitter1).emitGauges(List.of(gauge));
+        verifyNoMoreInteractions(emitter1);
+    }
+
+    @Test
+    void emitsGaugesWhenRpsSupplierFails() {
+        // Given
+        when(rps.rps()).thenThrow(new RuntimeException("rps failed"));
+        Gauge gauge = new Gauge("direct_memory_used", 1024, "By");
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), () -> List.of(gauge));
+        // When
+        processor.tick();
+        // Then
+        verify(emitter1).emitGauges(List.of(gauge));
+    }
+
+    @Test
+    void emitsThroughputWhenGaugeSupplierFails() {
+        // Given
+        when(rps.rps()).thenReturn(5);
+        Supplier<List<Gauge>> failingGauges = () -> {
+            throw new IllegalStateException("gauges failed");
+        };
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), failingGauges);
+        // When
+        processor.tick();
+        // Then
+        verify(emitter1).emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, 5);
+    }
+
+    @Test
+    void emitsAllGaugesInOneCall() {
+        // Given
+        when(rps.rps()).thenReturn(-1);
+        List<Gauge> gauges = List.of(new Gauge("direct_memory_used", 1, "By"), new Gauge("direct_memory_max", 2, "By"));
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), () -> gauges);
+        // When
+        processor.tick();
+        // Then
+        verify(emitter1).emitGauges(gauges);
+        verifyNoMoreInteractions(emitter1);
+    }
+
+    @Test
+    void survivesMissingClassInGaugeSupplier() {
+        // Given
+        when(rps.rps()).thenReturn(5);
+        Supplier<List<Gauge>> failingGauges = () -> {
+            throw new NoClassDefFoundError("com/sun/management/VMOption");
+        };
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), failingGauges);
+        // When
+        processor.tick();
+        processor.tick();
+        // Then
+        verify(emitter1, times(2)).emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, 5);
     }
 }

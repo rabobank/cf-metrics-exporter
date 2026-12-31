@@ -52,4 +52,10 @@ class ArgumentsTest {
         assertThrows(IllegalArgumentException.class, () -> Arguments.parseArgs(args));
     }
 
+    @Test
+    void parseArgsEnableMemoryMetrics() {
+        assertFalse(Arguments.parseArgs().isEnableMemoryMetrics());
+        assertTrue(Arguments.parseArgs("enableMemoryMetrics").isEnableMemoryMetrics());
+    }
+
 }

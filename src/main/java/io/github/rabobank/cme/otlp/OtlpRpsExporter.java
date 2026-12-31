@@ -15,6 +15,7 @@
  */
 package io.github.rabobank.cme.otlp;
 
+import io.github.rabobank.cme.Gauge;
 import io.github.rabobank.cme.Logger;
 import io.github.rabobank.cme.MetricEmitter;
 import io.github.rabobank.cme.domain.ApplicationInfo;
@@ -25,9 +26,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
- * OTLP HTTP JSON exporter for RPS metric.
+ * OTLP HTTP JSON exporter for RPS metric and gauges.
  * Sends Gauge datapoint with resource attributes from Cloud Foundry.
  */
 public class OtlpRpsExporter implements MetricEmitter {
@@ -52,8 +55,23 @@ public class OtlpRpsExporter implements MetricEmitter {
     @Override
     public void emitMetric(String metricName, int currentRps) {
         log.debug("Sending RPS: %d", currentRps);
+        send(List.of(new Gauge(metricName, currentRps, "1/s")));
+    }
+
+    @Override
+    public boolean supportsGauges() {
+        return true;
+    }
+
+    @Override
+    public void emitGauges(List<Gauge> gauges) {
+        send(gauges);
+    }
+
+    // one request for all metrics: every request blocks the scheduler thread
+    private void send(List<Gauge> gauges) {
         try {
-            String body = buildOtlpJson(currentRps, calculateCurrentTimeNanos());
+            String body = buildOtlpJson(gauges, calculateCurrentTimeNanos());
             HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8);
 
             HttpRequest request = HttpRequest.newBuilder()
@@ -80,7 +98,7 @@ public class OtlpRpsExporter implements MetricEmitter {
         return now.getEpochSecond() * 1_000_000_000 + now.getNano();
     }
 
-    private String buildOtlpJson(int rpsValue, long timeUnixNano) {
+    private String buildOtlpJson(List<Gauge> gauges, long timeUnixNano) {
         StringBuilder resourceAttrs = new StringBuilder();
         // application, space, org, instance number
         appendAttr(resourceAttrs, "cf_application_name", app.getApplicationName());
@@ -93,23 +111,32 @@ public class OtlpRpsExporter implements MetricEmitter {
         // Remove trailing comma if present
         String attrsJson = resourceAttrs.length() > 0 ? resourceAttrs.substring(0, resourceAttrs.length() - 1) : "";
 
-        // Build minimal OTLP JSON (metrics/v1) with a Gauge datapoint
-        String metricName = "custom_throughput";
+        String metricsJson = gauges.stream()
+                .map(gauge -> buildMetricJson(gauge, timeUnixNano))
+                .collect(Collectors.joining(",\n"));
+
+        // Build minimal OTLP JSON (metrics/v1) with a Gauge datapoint per metric
         return "{\n" +
             "  \"resourceMetrics\": [ {\n" +
             "    \"resource\": { \"attributes\": [" + attrsJson + "] },\n" +
             "    \"scopeMetrics\": [ {\n" +
-            "      \"metrics\": [ {\n" +
-                "        \"name\": \"" + metricName + "\",\n" +
-            "        \"unit\": \"1/s\",\n" +
-            "        \"gauge\": { \"dataPoints\": [ {\n" +
-            "          \"asDouble\": " + rpsValue + ",\n" +
-            "          \"timeUnixNano\": " + timeUnixNano + "\n" +
-            "        } ] }\n" +
-            "      } ]\n" +
+            "      \"metrics\": [\n" +
+            metricsJson + "\n" +
+            "      ]\n" +
             "    } ]\n" +
             "  } ]\n" +
             "}";
+    }
+
+    private static String buildMetricJson(Gauge gauge, long timeUnixNano) {
+        return "      {\n" +
+            "        \"name\": \"" + gauge.name() + "\",\n" +
+            "        \"unit\": \"" + gauge.unit() + "\",\n" +
+            "        \"gauge\": { \"dataPoints\": [ {\n" +
+            "          \"asDouble\": " + gauge.value() + ",\n" +
+            "          \"timeUnixNano\": " + timeUnixNano + "\n" +
+            "        } ] }\n" +
+            "      }";
     }
 
     private static void appendAttr(StringBuilder sb, String key, String value) {

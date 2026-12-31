@@ -24,6 +24,7 @@ import io.github.rabobank.cme.rps.*;
 import io.github.rabobank.cme.util.CertAndKeyProcessing;
 
 import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -32,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import static io.github.rabobank.cme.domain.ApplicationInfo.extractApplicationInfo;
@@ -142,6 +144,8 @@ public class CfMetricsAgent {
             return;
         }
 
+        warnWhenGaugesCannotBeSent(args, emitters);
+
         initializer.initialize();
 
         // Create a single thread scheduler to send metrics
@@ -156,7 +160,11 @@ public class CfMetricsAgent {
 
         RequestsPerSecond requestsPerSecond = createRequestsPerSecond(args.type());
 
-        MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters);
+        Supplier<List<Gauge>> gauges = args.isEnableMemoryMetrics()
+                ? new MemoryMetrics(ManagementFactory.getPlatformMBeanServer())
+                : List::of;
+
+        MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters, gauges);
 
         // Schedule sending of metrics
         ScheduledFuture<?> scheduledAutoscaler = scheduler.scheduleAtFixedRate(metricsProcessor::tick, 30, args.intervalSeconds(), TimeUnit.SECONDS);
@@ -167,6 +175,12 @@ public class CfMetricsAgent {
             scheduler.shutdownNow();
             log.info("Shutdown complete.");
         }));
+    }
+
+    static void warnWhenGaugesCannotBeSent(Arguments args, List<MetricEmitter> emitters) {
+        if (args.isEnableMemoryMetrics() && emitters.stream().noneMatch(MetricEmitter::supportsGauges)) {
+            log.warn("enableMemoryMetrics has no effect: memory metrics need an OTLP endpoint or enableLogEmitter, the auto-scaler does not get them.");
+        }
     }
 
     private MtlsInfo getMtlsInfo(AutoScalerInfo autoScalerInfo) {
@@ -193,6 +207,16 @@ public class CfMetricsAgent {
             @Override
             public void emitMetric(String metricName, int metricValue) {
                 log.info("metric: %s, value: %d", metricName, metricValue);
+            }
+
+            @Override
+            public boolean supportsGauges() {
+                return true;
+            }
+
+            @Override
+            public void emitGauges(List<Gauge> gauges) {
+                gauges.forEach(gauge -> log.info("metric: %s, value: %d", gauge.name(), gauge.value()));
             }
 
             @Override

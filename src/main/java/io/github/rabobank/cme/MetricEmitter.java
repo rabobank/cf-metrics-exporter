@@ -15,7 +15,20 @@
  */
 package io.github.rabobank.cme;
 
+import java.util.List;
+
 public interface MetricEmitter {
     void emitMetric(String metricName, int metricValue);
     String name();
+
+    /**
+     * Emitters that only support throughput, like the auto-scaler, ignore gauges.
+     */
+    default void emitGauges(List<Gauge> gauges) {
+        // ignored by emitters that do not support gauges
+    }
+
+    default boolean supportsGauges() {
+        return false;
+    }
 }

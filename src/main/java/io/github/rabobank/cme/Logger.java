@@ -87,6 +87,10 @@ public final class Logger {
         }
     }
 
+    public void warn(String message, Object... args) {
+        println("[WARN]", message, args);
+    }
+
     public void error(String message, Object... args) {
         println("[ERROR]", message, args);
     }
