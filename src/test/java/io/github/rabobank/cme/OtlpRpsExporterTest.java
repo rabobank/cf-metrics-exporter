@@ -32,9 +32,9 @@ class OtlpRpsExporterTest {
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
         OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
         // When
-        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", int.class, long.class);
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", String.class, String.class, long.class, long.class);
         m.setAccessible(true);
-        String json = (String) m.invoke(exp, 42, 123L);
+        String json = (String) m.invoke(exp, "custom_throughput", "1/s", 42L, 123L);
         // Then
         assertTrue(json.contains("\"name\": \"custom_throughput\""));
         assertTrue(json.contains("\"asDouble\": 42"));
@@ -46,5 +46,20 @@ class OtlpRpsExporterTest {
         assertTrue(json.contains("org"));
         assertTrue(json.contains("cf_instance_index"));
         assertTrue(json.contains("1"));
+    }
+
+    @Test
+    void payloadContainsGaugeNameUnitAndValue() throws Exception {
+        // Given
+        ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
+        // When
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", String.class, String.class, long.class, long.class);
+        m.setAccessible(true);
+        String json = (String) m.invoke(exp, "direct_memory_used", "By", 3_000_000_000L, 123L);
+        // Then
+        assertTrue(json.contains("\"name\": \"direct_memory_used\""));
+        assertTrue(json.contains("\"unit\": \"By\""));
+        assertTrue(json.contains("\"asDouble\": 3000000000"));
     }
 }

@@ -32,6 +32,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import static io.github.rabobank.cme.domain.ApplicationInfo.extractApplicationInfo;
@@ -156,7 +157,9 @@ public class CfMetricsAgent {
 
         RequestsPerSecond requestsPerSecond = createRequestsPerSecond(args.type());
 
-        MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters);
+        Supplier<List<Gauge>> gauges = args.isEnableMemoryMetrics() ? new MemoryMetrics() : List::of;
+
+        MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters, gauges);
 
         // Schedule sending of metrics
         ScheduledFuture<?> scheduledAutoscaler = scheduler.scheduleAtFixedRate(metricsProcessor::tick, 30, args.intervalSeconds(), TimeUnit.SECONDS);
@@ -193,6 +196,11 @@ public class CfMetricsAgent {
             @Override
             public void emitMetric(String metricName, int metricValue) {
                 log.info("metric: %s, value: %d", metricName, metricValue);
+            }
+
+            @Override
+            public void emitGauge(Gauge gauge) {
+                log.info("metric: %s, value: %d", gauge.name(), gauge.value());
             }
 
             @Override

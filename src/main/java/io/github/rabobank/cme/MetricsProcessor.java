@@ -18,6 +18,8 @@ package io.github.rabobank.cme;
 import io.github.rabobank.cme.rps.RequestsPerSecond;
 
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class MetricsProcessor {
 
@@ -25,14 +27,24 @@ public class MetricsProcessor {
 
     private final RequestsPerSecond rps;
     private final List<MetricEmitter> metricEmitters;
+    private final Supplier<List<Gauge>> gauges;
 
     public MetricsProcessor(RequestsPerSecond requestsPerSecond, List<MetricEmitter> metricEmitters) {
+        this(requestsPerSecond, metricEmitters, List::of);
+    }
+
+    public MetricsProcessor(RequestsPerSecond requestsPerSecond, List<MetricEmitter> metricEmitters, Supplier<List<Gauge>> gauges) {
         this.rps = requestsPerSecond;
         this.metricEmitters = List.copyOf(metricEmitters);
+        this.gauges = gauges;
     }
 
     public void tick() {
+        emitThroughput();
+        emitGauges();
+    }
 
+    private void emitThroughput() {
         try {
             int currentRps = rps.rps();
 
@@ -45,17 +57,30 @@ public class MetricsProcessor {
                 log.debug("Sending RPS: " + currentRps);
             }
 
-            for (MetricEmitter emitter : metricEmitters) {
-                try {
-                    emitter.emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, currentRps);
-                } catch (Exception e) {
-                    log.error("Error while emitting metric to " + emitter.name(), e);
-                }
-            }
+            emitToAll(emitter -> emitter.emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, currentRps));
         } catch (Exception e) {
             log.error("Error while processing metrics", e);
         }
+    }
 
+    private void emitGauges() {
+        try {
+            for (Gauge gauge : gauges.get()) {
+                emitToAll(emitter -> emitter.emitGauge(gauge));
+            }
+        } catch (Exception e) {
+            log.error("Error while processing gauges", e);
+        }
+    }
+
+    private void emitToAll(Consumer<MetricEmitter> emit) {
+        for (MetricEmitter emitter : metricEmitters) {
+            try {
+                emit.accept(emitter);
+            } catch (Exception e) {
+                log.error("Error while emitting metric to " + emitter.name(), e);
+            }
+        }
     }
 
 }

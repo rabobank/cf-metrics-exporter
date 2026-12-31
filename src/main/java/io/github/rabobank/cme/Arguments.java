@@ -31,6 +31,7 @@ public class Arguments {
     private String environmentVarName;
     private boolean enableLogEmitter = false;
     private boolean disableAgent = false;
+    private boolean enableMemoryMetrics = false;
 
     public static void print(String message) {
         System.err.println(message);
@@ -63,6 +64,10 @@ public class Arguments {
         }
         if (matches(arg, "--enableLogEmitter", "enableLogEmitter")) {
             arguments.enableLogEmitter = true;
+            return true;
+        }
+        if (matches(arg, "--enableMemoryMetrics", "enableMemoryMetrics")) {
+            arguments.enableMemoryMetrics = true;
             return true;
         }
         if (matches(arg, "--disableAgent", "disableAgent")) {
@@ -109,6 +114,7 @@ public class Arguments {
                 ", environmentVarName=" + environmentVarName +
                 ", enableLogEmitter=" + enableLogEmitter +
                 ", disableAgent=" + disableAgent +
+                ", enableMemoryMetrics=" + enableMemoryMetrics +
                 '}';
     }
 
@@ -142,6 +148,10 @@ public class Arguments {
 
     public boolean isDisableAgent() {
         return disableAgent;
+    }
+
+    public boolean isEnableMemoryMetrics() {
+        return enableMemoryMetrics;
     }
 }
 
