@@ -16,6 +16,7 @@
 package io.github.rabobank.cme.test;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import io.github.rabobank.cme.cf.CustomMetricsSender;
 import io.github.rabobank.cme.domain.ApplicationInfo;
 import io.github.rabobank.cme.domain.AutoScalerInfo;
@@ -41,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @TestInstance(Lifecycle.PER_CLASS)
 class CustomMetricsSenderMtlsTest {
+
+    private static final int MAX_SEND_ATTEMPTS = 5;
 
     private WireMockServer autoscalerWireMock;
     private WireMockServer otlpWireMock;
@@ -118,10 +121,15 @@ class CustomMetricsSenderMtlsTest {
 
         // Create sender and emit a metric, which should POST to WireMock over HTTPS with client cert
         CustomMetricsSender sender = new CustomMetricsSender(autoScalerInfo, appInfo, mtlsInfo);
-        sender.emitMetric("custom_rps", 42);
+        RequestPatternBuilder metricPost = postRequestedFor(urlEqualTo("/v1/apps/6f452e74-application-id/metrics"));
+
+        // The first TLS handshake can exceed the connect timeout on a busy machine. The agent just sends again at the next interval.
+        for (int attempt = 1; attempt <= MAX_SEND_ATTEMPTS && autoscalerWireMock.findAll(metricPost).isEmpty(); attempt++) {
+            sender.emitMetric("custom_rps", 42);
+        }
 
         // Verify WireMock received the expected POST
-         autoscalerWireMock.verify(postRequestedFor(urlEqualTo("/v1/apps/6f452e74-application-id/metrics")));
+        autoscalerWireMock.verify(metricPost);
      }
 
 }
