@@ -65,8 +65,9 @@ public class MetricsProcessor {
 
     private void emitGauges() {
         try {
-            for (Gauge gauge : gauges.get()) {
-                emitToAll(emitter -> emitter.emitGauge(gauge));
+            List<Gauge> currentGauges = gauges.get();
+            if (!currentGauges.isEmpty()) {
+                emitToAll(emitter -> emitter.emitGauges(currentGauges));
             }
         } catch (Exception e) {
             log.error("Error while processing gauges", e);

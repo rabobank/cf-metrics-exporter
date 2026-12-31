@@ -97,7 +97,7 @@ class MetricsProcessorTest {
         // When
         processor.tick();
         // Then
-        verify(emitter1).emitGauge(gauge);
+        verify(emitter1).emitGauges(List.of(gauge));
         verifyNoMoreInteractions(emitter1);
     }
 
@@ -110,7 +110,7 @@ class MetricsProcessorTest {
         // When
         processor.tick();
         // Then
-        verify(emitter1).emitGauge(gauge);
+        verify(emitter1).emitGauges(List.of(gauge));
     }
 
     @Test
@@ -125,5 +125,18 @@ class MetricsProcessorTest {
         processor.tick();
         // Then
         verify(emitter1).emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, 5);
+    }
+
+    @Test
+    void emitsAllGaugesInOneCall() {
+        // Given
+        when(rps.rps()).thenReturn(-1);
+        List<Gauge> gauges = List.of(new Gauge("direct_memory_used", 1, "By"), new Gauge("direct_memory_max", 2, "By"));
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), () -> gauges);
+        // When
+        processor.tick();
+        // Then
+        verify(emitter1).emitGauges(gauges);
+        verifyNoMoreInteractions(emitter1);
     }
 }

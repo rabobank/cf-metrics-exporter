@@ -16,6 +16,7 @@
 package io.github.rabobank.cme;
 
 import com.sun.management.HotSpotDiagnosticMXBean;
+import com.sun.management.VMOption;
 
 import javax.management.JMException;
 import javax.management.ObjectName;
@@ -50,19 +51,19 @@ public class MemoryMetrics implements Supplier<List<Gauge>> {
 
     private OptionalLong readDirectMemoryMax() {
         try {
-            String configured = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
-                    .getVMOption("MaxDirectMemorySize")
-                    .getValue();
-            return OptionalLong.of(effectiveDirectMemoryMax(Long.parseLong(configured), Runtime.getRuntime().maxMemory()));
+            VMOption option = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
+                    .getVMOption("MaxDirectMemorySize");
+            boolean isDefault = option.getOrigin() == VMOption.Origin.DEFAULT;
+            return OptionalLong.of(effectiveDirectMemoryMax(isDefault, Long.parseLong(option.getValue()), Runtime.getRuntime().maxMemory()));
         } catch (RuntimeException e) {
             log.debug("Cannot read the direct memory limit: %s", e);
             return OptionalLong.empty();
         }
     }
 
-    static long effectiveDirectMemoryMax(long configured, long maxHeap) {
-        // the JDK uses the max heap size as limit when MaxDirectMemorySize is not set
-        return configured > 0 ? configured : maxHeap;
+    static long effectiveDirectMemoryMax(boolean isDefault, long configured, long maxHeap) {
+        // the JDK uses the max heap size as limit when MaxDirectMemorySize is not set, an explicit 0 really is 0
+        return isDefault ? maxHeap : configured;
     }
 
     private OptionalLong readNativeMemoryOther() {

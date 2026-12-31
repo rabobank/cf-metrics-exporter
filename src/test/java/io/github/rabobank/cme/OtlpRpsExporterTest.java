@@ -15,13 +15,18 @@
  */
 package io.github.rabobank.cme;
 
+import com.github.tomakehurst.wiremock.common.Json;
 import io.github.rabobank.cme.domain.ApplicationInfo;
 import io.github.rabobank.cme.otlp.OtlpRpsExporter;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OtlpRpsExporterTest {
@@ -32,9 +37,9 @@ class OtlpRpsExporterTest {
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
         OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
         // When
-        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", String.class, String.class, long.class, long.class);
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
         m.setAccessible(true);
-        String json = (String) m.invoke(exp, "custom_throughput", "1/s", 42L, 123L);
+        String json = (String) m.invoke(exp, List.of(new Gauge("custom_throughput", 42, "1/s")), 123L);
         // Then
         assertTrue(json.contains("\"name\": \"custom_throughput\""));
         assertTrue(json.contains("\"asDouble\": 42"));
@@ -54,12 +59,31 @@ class OtlpRpsExporterTest {
         ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
         OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
         // When
-        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", String.class, String.class, long.class, long.class);
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
         m.setAccessible(true);
-        String json = (String) m.invoke(exp, "direct_memory_used", "By", 3_000_000_000L, 123L);
+        String json = (String) m.invoke(exp, List.of(new Gauge("direct_memory_used", 3_000_000_000L, "By")), 123L);
         // Then
         assertTrue(json.contains("\"name\": \"direct_memory_used\""));
         assertTrue(json.contains("\"unit\": \"By\""));
         assertTrue(json.contains("\"asDouble\": 3000000000"));
+    }
+
+    @Test
+    void payloadContainsAllGaugesAsSeparateMetrics() throws Exception {
+        // Given
+        ApplicationInfo ai = new ApplicationInfo("app-id", 1, "app-name", "space", "org");
+        OtlpRpsExporter exp = new OtlpRpsExporter(URI.create("http://example/v1/metrics"), ai, null);
+        // When
+        Method m = OtlpRpsExporter.class.getDeclaredMethod("buildOtlpJson", List.class, long.class);
+        m.setAccessible(true);
+        String json = (String) m.invoke(exp, List.of(new Gauge("first", 1, "By"), new Gauge("second", 2, "By")), 123L);
+        // Then
+        Map<?, ?> payload = Json.read(json, Map.class);
+        Map<?, ?> resource = (Map<?, ?>) ((List<?>) payload.get("resourceMetrics")).get(0);
+        Map<?, ?> scope = (Map<?, ?>) ((List<?>) resource.get("scopeMetrics")).get(0);
+        List<?> names = ((List<?>) scope.get("metrics")).stream()
+                .map(metric -> ((Map<?, ?>) metric).get("name"))
+                .collect(Collectors.toList());
+        assertEquals(List.of("first", "second"), names);
     }
 }

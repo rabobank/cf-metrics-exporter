@@ -214,8 +214,8 @@ public class CfMetricsAgent {
             }
 
             @Override
-            public void emitGauge(Gauge gauge) {
-                log.info("metric: %s, value: %d", gauge.name(), gauge.value());
+            public void emitGauges(List<Gauge> gauges) {
+                gauges.forEach(gauge -> log.info("metric: %s, value: %d", gauge.name(), gauge.value()));
             }
 
             @Override
