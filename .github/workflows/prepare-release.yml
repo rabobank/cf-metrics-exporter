@@ -64,7 +64,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify .mvn/maven.config matches the intended tag
+      - name: Verify CHANGELOG contains the intended tag
         uses: ./.github/actions/verify-tag
         with:
           tag: ${{ steps.prep.outputs.tag }}

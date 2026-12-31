@@ -5,7 +5,6 @@ run-name: Build ${{ github.ref_name }} by @${{ github.actor }}
 on:
   release:
     types: [ published ]
-  workflow_dispatch:
 
 defaults:
   run:
@@ -42,7 +41,7 @@ jobs:
           git fetch --all --tags -f
           git checkout tags/${{ github.event.release.tag_name }} -b ${{ github.event.release.tag_name }}-tmp-branch
 
-      - name: Verify .mvn/maven.config revision matches tag
+      - name: Verify tag and CHANGELOG
         uses: ./.github/actions/verify-tag
         with:
           tag: ${{ github.event.release.tag_name }}
@@ -62,12 +61,3 @@ jobs:
           bodyFile: CHANGELOG.md
           allowUpdates: true
           makeLatest: true
-      
-      - name: Reminder to bump main to next SNAPSHOT (manual)
-        run: |
-          echo "Reminder: After this release, manually bump the main branch to the next -SNAPSHOT version."
-          echo "Steps (example):"
-          echo "  git checkout main"
-          echo "  echo '-Drevision=X.Y.Z-SNAPSHOT' > .mvn/maven.config"
-          echo "  git commit -am 'chore: set next development version to X.Y.Z-SNAPSHOT'"
-          echo "  git push origin main"
