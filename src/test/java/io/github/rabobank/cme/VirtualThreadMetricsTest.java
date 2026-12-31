@@ -73,6 +73,35 @@ class VirtualThreadMetricsTest {
         assertEquals(expected, names);
     }
 
+    @Test
+    void tellsOnceThatJava24IsNeeded() throws Exception {
+        when(server.getAttribute(any(ObjectName.class), any(String.class))).thenThrow(new InstanceNotFoundException("absent"));
+        VirtualThreadMetrics metrics = new VirtualThreadMetrics(server);
+
+        String output = StandardOut.capture(() -> {
+            metrics.get();
+            metrics.get();
+        });
+
+        assertEquals(1, StandardOut.count(output, "need Java 24 or newer"), output);
+        assertEquals(0, StandardOut.count(output, "[WARN]"), output);
+    }
+
+    @Test
+    void keepsOtherGaugesAndWarnsOnceWhenAttributeReadFails() throws Exception {
+        givenAttribute("PoolSize", 8);
+        when(server.getAttribute(any(ObjectName.class), eq("MountedVirtualThreadCount"))).thenThrow(new NoClassDefFoundError("gone"));
+        givenAttribute("QueuedVirtualThreadCount", 2L);
+        VirtualThreadMetrics metrics = new VirtualThreadMetrics(server);
+
+        String output = StandardOut.capture(() -> {
+            assertEquals(List.of("vt_carrier_threads=8 {thread}", "vt_queued=2 {thread}"), describe(metrics.get()));
+            assertEquals(List.of("vt_carrier_threads=8 {thread}", "vt_queued=2 {thread}"), describe(metrics.get()));
+        });
+
+        assertEquals(1, StandardOut.count(output, "Cannot read vt_mounted, it is not sent"), output);
+    }
+
     private void givenAttribute(String attribute, Object value) throws Exception {
         when(server.getAttribute(any(ObjectName.class), eq(attribute))).thenReturn(value);
     }

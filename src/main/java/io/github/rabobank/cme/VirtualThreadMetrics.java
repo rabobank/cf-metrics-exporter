@@ -15,11 +15,13 @@
  */
 package io.github.rabobank.cme;
 
-import javax.management.JMException;
+import javax.management.InstanceNotFoundException;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -33,6 +35,8 @@ public class VirtualThreadMetrics implements Supplier<List<Gauge>> {
     private static final String THREADS = "{thread}";
 
     private final MBeanServer server;
+    private final Set<String> warnedMetrics = new HashSet<>();
+    private boolean toldSchedulerIsAbsent;
 
     public VirtualThreadMetrics(MBeanServer server) {
         this.server = server;
@@ -47,6 +51,13 @@ public class VirtualThreadMetrics implements Supplier<List<Gauge>> {
         return gauges;
     }
 
+    private void tellSchedulerIsAbsent() {
+        if (!toldSchedulerIsAbsent) {
+            toldSchedulerIsAbsent = true;
+            log.info("Virtual thread metrics are not sent: they need Java 24 or newer, this is Java %d.", Runtime.version().feature());
+        }
+    }
+
     private void addGauge(List<Gauge> gauges, String name, String attribute) {
         try {
             long value = ((Number) server.getAttribute(new ObjectName(SCHEDULER), attribute)).longValue();
@@ -54,8 +65,14 @@ public class VirtualThreadMetrics implements Supplier<List<Gauge>> {
             if (value >= 0) {
                 gauges.add(new Gauge(name, value, THREADS));
             }
-        } catch (JMException | RuntimeException e) {
-            log.debug("Cannot read virtual thread scheduler attribute %s: %s", attribute, e);
+        } catch (InstanceNotFoundException e) {
+            tellSchedulerIsAbsent();
+        } catch (Exception | LinkageError e) {
+            if (warnedMetrics.add(name)) {
+                log.warn("Cannot read %s, it is not sent. Further failures are logged with debug only. Error: %s", name, e);
+            } else {
+                log.debug("Cannot read %s: %s", name, e);
+            }
         }
     }
 }
