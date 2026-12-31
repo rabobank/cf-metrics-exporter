@@ -26,6 +26,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * OTLP HTTP JSON exporter for RPS metric and gauges.
@@ -53,17 +55,18 @@ public class OtlpRpsExporter implements MetricEmitter {
     @Override
     public void emitMetric(String metricName, int currentRps) {
         log.debug("Sending RPS: %d", currentRps);
-        send(metricName, "1/s", currentRps);
+        send(List.of(new Gauge(metricName, currentRps, "1/s")));
     }
 
     @Override
-    public void emitGauge(Gauge gauge) {
-        send(gauge.name(), gauge.unit(), gauge.value());
+    public void emitGauges(List<Gauge> gauges) {
+        send(gauges);
     }
 
-    private void send(String metricName, String unit, long value) {
+    // one request for all metrics: every request blocks the scheduler thread
+    private void send(List<Gauge> gauges) {
         try {
-            String body = buildOtlpJson(metricName, unit, value, calculateCurrentTimeNanos());
+            String body = buildOtlpJson(gauges, calculateCurrentTimeNanos());
             HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8);
 
             HttpRequest request = HttpRequest.newBuilder()
@@ -90,7 +93,7 @@ public class OtlpRpsExporter implements MetricEmitter {
         return now.getEpochSecond() * 1_000_000_000 + now.getNano();
     }
 
-    private String buildOtlpJson(String metricName, String unit, long value, long timeUnixNano) {
+    private String buildOtlpJson(List<Gauge> gauges, long timeUnixNano) {
         StringBuilder resourceAttrs = new StringBuilder();
         // application, space, org, instance number
         appendAttr(resourceAttrs, "cf_application_name", app.getApplicationName());
@@ -103,22 +106,32 @@ public class OtlpRpsExporter implements MetricEmitter {
         // Remove trailing comma if present
         String attrsJson = resourceAttrs.length() > 0 ? resourceAttrs.substring(0, resourceAttrs.length() - 1) : "";
 
-        // Build minimal OTLP JSON (metrics/v1) with a Gauge datapoint
+        String metricsJson = gauges.stream()
+                .map(gauge -> buildMetricJson(gauge, timeUnixNano))
+                .collect(Collectors.joining(",\n"));
+
+        // Build minimal OTLP JSON (metrics/v1) with a Gauge datapoint per metric
         return "{\n" +
             "  \"resourceMetrics\": [ {\n" +
             "    \"resource\": { \"attributes\": [" + attrsJson + "] },\n" +
             "    \"scopeMetrics\": [ {\n" +
-            "      \"metrics\": [ {\n" +
-                "        \"name\": \"" + metricName + "\",\n" +
-            "        \"unit\": \"" + unit + "\",\n" +
-            "        \"gauge\": { \"dataPoints\": [ {\n" +
-            "          \"asDouble\": " + value + ",\n" +
-            "          \"timeUnixNano\": " + timeUnixNano + "\n" +
-            "        } ] }\n" +
-            "      } ]\n" +
+            "      \"metrics\": [\n" +
+            metricsJson + "\n" +
+            "      ]\n" +
             "    } ]\n" +
             "  } ]\n" +
             "}";
+    }
+
+    private static String buildMetricJson(Gauge gauge, long timeUnixNano) {
+        return "      {\n" +
+            "        \"name\": \"" + gauge.name() + "\",\n" +
+            "        \"unit\": \"" + gauge.unit() + "\",\n" +
+            "        \"gauge\": { \"dataPoints\": [ {\n" +
+            "          \"asDouble\": " + gauge.value() + ",\n" +
+            "          \"timeUnixNano\": " + timeUnixNano + "\n" +
+            "        } ] }\n" +
+            "      }";
     }
 
     private static void appendAttr(StringBuilder sb, String key, String value) {

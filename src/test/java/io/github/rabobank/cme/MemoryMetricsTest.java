@@ -59,12 +59,17 @@ class MemoryMetricsTest {
 
     @Test
     void directMemoryMaxIsTheConfiguredOptionWhenSet() {
-        assertEquals(10_485_760, MemoryMetrics.effectiveDirectMemoryMax(10_485_760, 268_435_456));
+        assertEquals(10_485_760, MemoryMetrics.effectiveDirectMemoryMax(false, 10_485_760, 268_435_456));
     }
 
     @Test
     void directMemoryMaxIsTheMaxHeapWhenOptionIsNotSet() {
-        assertEquals(268_435_456, MemoryMetrics.effectiveDirectMemoryMax(0, 268_435_456));
+        assertEquals(268_435_456, MemoryMetrics.effectiveDirectMemoryMax(true, 0, 268_435_456));
+    }
+
+    @Test
+    void directMemoryMaxIsZeroWhenOptionIsExplicitlyZero() {
+        assertEquals(0, MemoryMetrics.effectiveDirectMemoryMax(false, 0, 268_435_456));
     }
 
     @Test
