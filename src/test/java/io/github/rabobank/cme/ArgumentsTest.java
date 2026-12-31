@@ -58,4 +58,10 @@ class ArgumentsTest {
         assertTrue(Arguments.parseArgs("enableMemoryMetrics").isEnableMemoryMetrics());
     }
 
+    @Test
+    void parseArgsEnableVirtualThreadMetrics() {
+        assertFalse(Arguments.parseArgs().isEnableVirtualThreadMetrics());
+        assertTrue(Arguments.parseArgs("enableVirtualThreadMetrics").isEnableVirtualThreadMetrics());
+    }
+
 }

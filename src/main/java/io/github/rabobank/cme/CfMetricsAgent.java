@@ -24,6 +24,7 @@ import io.github.rabobank.cme.rps.*;
 import io.github.rabobank.cme.util.CertAndKeyProcessing;
 
 import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 import static io.github.rabobank.cme.domain.ApplicationInfo.extractApplicationInfo;
@@ -157,7 +159,7 @@ public class CfMetricsAgent {
 
         RequestsPerSecond requestsPerSecond = createRequestsPerSecond(args.type());
 
-        Supplier<List<Gauge>> gauges = args.isEnableMemoryMetrics() ? new MemoryMetrics() : List::of;
+        Supplier<List<Gauge>> gauges = createGauges(args);
 
         MetricsProcessor metricsProcessor = new MetricsProcessor(requestsPerSecond, emitters, gauges);
 
@@ -170,6 +172,19 @@ public class CfMetricsAgent {
             scheduler.shutdownNow();
             log.info("Shutdown complete.");
         }));
+    }
+
+    private static Supplier<List<Gauge>> createGauges(Arguments args) {
+        List<Supplier<List<Gauge>>> sources = new ArrayList<>();
+        if (args.isEnableMemoryMetrics()) {
+            sources.add(new MemoryMetrics());
+        }
+        if (args.isEnableVirtualThreadMetrics()) {
+            sources.add(new VirtualThreadMetrics(ManagementFactory.getPlatformMBeanServer()));
+        }
+        return () -> sources.stream()
+                .flatMap(source -> source.get().stream())
+                .collect(Collectors.toList());
     }
 
     private MtlsInfo getMtlsInfo(AutoScalerInfo autoScalerInfo) {
