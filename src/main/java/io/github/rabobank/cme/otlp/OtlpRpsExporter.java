@@ -59,6 +59,11 @@ public class OtlpRpsExporter implements MetricEmitter {
     }
 
     @Override
+    public boolean supportsGauges() {
+        return true;
+    }
+
+    @Override
     public void emitGauges(List<Gauge> gauges) {
         send(gauges);
     }

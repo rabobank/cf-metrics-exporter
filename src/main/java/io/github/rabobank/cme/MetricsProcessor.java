@@ -69,7 +69,8 @@ public class MetricsProcessor {
             if (!currentGauges.isEmpty()) {
                 emitToAll(emitter -> emitter.emitGauges(currentGauges));
             }
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
+            // an escaping error would silently stop the scheduler, and with it the throughput metric
             log.error("Error while processing gauges", e);
         }
     }

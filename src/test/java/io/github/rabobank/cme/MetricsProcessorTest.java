@@ -139,4 +139,19 @@ class MetricsProcessorTest {
         verify(emitter1).emitGauges(gauges);
         verifyNoMoreInteractions(emitter1);
     }
+
+    @Test
+    void survivesMissingClassInGaugeSupplier() {
+        // Given
+        when(rps.rps()).thenReturn(5);
+        Supplier<List<Gauge>> failingGauges = () -> {
+            throw new NoClassDefFoundError("com/sun/management/VMOption");
+        };
+        MetricsProcessor processor = new MetricsProcessor(rps, List.of(emitter1), failingGauges);
+        // When
+        processor.tick();
+        processor.tick();
+        // Then
+        verify(emitter1, times(2)).emitMetric(CfMetricsAgent.CUSTOM_THROUGHPUT_METRIC_NAME, 5);
+    }
 }
