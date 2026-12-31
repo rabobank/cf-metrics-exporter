@@ -116,7 +116,7 @@ A virtual thread that waits, for example for I/O, and has left its carrier threa
 
 With `enableRequestMetrics` this metric is sent to the OTLP endpoint and the log emitter, not to the auto-scaler. It needs `rpsType=spring-request`, the default.
 
-- `requests_in_flight`: the requests that Spring MVC is handling at the moment of sampling. It is only sent once Spring MVC is instrumented. WebFlux requests are not counted. Asynchronous MVC requests count only until the controller method returns, and are counted again during their dispatch. A forward or include counts as an extra request.
+- `requests_in_flight`: the requests that Spring MVC is handling at the moment of sampling. It is only sent after the first request has been counted. WebFlux requests are not counted. Asynchronous MVC requests count only until the controller method returns, and are counted again during their dispatch. A forward or include counts as an extra request.
 
 ## Env variables
 

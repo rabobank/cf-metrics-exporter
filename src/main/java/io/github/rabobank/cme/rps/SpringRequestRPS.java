@@ -24,7 +24,6 @@ import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.net.URL;
 import java.security.ProtectionDomain;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,7 +34,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
 
     private static final AtomicInteger REQUEST_COUNTER = new AtomicInteger(0);
     private static final AtomicInteger REQUESTS_IN_FLIGHT = new AtomicInteger(0);
-    private static final AtomicBoolean IN_FLIGHT_INSTRUMENTED = new AtomicBoolean(false);
+    private static final AtomicBoolean REQUEST_SEEN = new AtomicBoolean(false);
     private static final AtomicLong LAST_RESET_TIME = new AtomicLong(System.currentTimeMillis());
     @SuppressWarnings("PMD.AvoidUsingVolatile") // volatile is needed for cross-thread visibility of currentRps
     private static volatile int currentRps = 0;
@@ -127,6 +126,9 @@ public class SpringRequestRPS implements RequestsPerSecond {
 
     public static void requestStarted() {
         REQUESTS_IN_FLIGHT.incrementAndGet();
+        if (!REQUEST_SEEN.get()) {
+            REQUEST_SEEN.set(true);
+        }
     }
 
     public static void requestFinished() {
@@ -138,8 +140,9 @@ public class SpringRequestRPS implements RequestsPerSecond {
     }
 
     // no gauge at all is clearer than a constant 0 when requests are not counted, for example with WebFlux
+    // or when the JVM did not accept the transformed class, so wait for the first counted request
     public static List<Gauge> requestsInFlightGauges() {
-        return IN_FLIGHT_INSTRUMENTED.get()
+        return REQUEST_SEEN.get()
                 ? List.of(new Gauge("requests_in_flight", requestsInFlight(), "{request}"))
                 : List.of();
     }
@@ -191,34 +194,6 @@ public class SpringRequestRPS implements RequestsPerSecond {
             log.debug("Transform request: class='%s', loader='%s' (%s), parentLoader='%s', codeSource='%s', retransform=%s",
                     className, clName, clStr, (parent == null ? "<none>" : parent.getClass().getName()),
                     String.valueOf(codeSource), String.valueOf(classBeingRedefined != null));
-        }
-
-        private static Object[] parameterFrame(String internalClassName, int access, String desc) {
-            List<Object> locals = new ArrayList<>();
-            if ((access & Opcodes.ACC_STATIC) == 0) {
-                locals.add(internalClassName);
-            }
-            for (Type type : Type.getArgumentTypes(desc)) {
-                locals.add(frameType(type));
-            }
-            return locals.toArray();
-        }
-
-        private static Object frameType(Type type) {
-            switch (type.getSort()) {
-                case Type.LONG:
-                    return Opcodes.LONG;
-                case Type.DOUBLE:
-                    return Opcodes.DOUBLE;
-                case Type.FLOAT:
-                    return Opcodes.FLOAT;
-                case Type.ARRAY:
-                    return type.getDescriptor();
-                case Type.OBJECT:
-                    return type.getInternalName();
-                default:
-                    return Opcodes.INTEGER;
-            }
         }
 
         @SuppressWarnings("PMD.ReturnEmptyCollectionRatherThanNull") // null means: did not transform class
@@ -287,8 +262,8 @@ public class SpringRequestRPS implements RequestsPerSecond {
                                     Label handler = new Label();
                                     mv.visitTryCatchBlock(bodyStart, handler, handler, null);
                                     mv.visitLabel(handler);
-                                    Object[] locals = parameterFrame(internalClassName, access, desc);
-                                    mv.visitFrame(Opcodes.F_NEW, locals.length, locals, 1, new Object[]{"java/lang/Throwable"});
+                                    // the handler reads no locals, and their slots may be reused for other types in the method
+                                    mv.visitFrame(Opcodes.F_NEW, 0, new Object[0], 1, new Object[]{"java/lang/Throwable"});
                                     invokeCounter("requestFinished");
                                     mv.visitInsn(Opcodes.ATHROW);
                                 }
@@ -320,9 +295,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
                 classReader.accept(classVisitor, ClassReader.EXPAND_FRAMES);
                 byte[] transformed = classWriter.toByteArray();
                 if (trackInFlight && DISPATCHER_SERVLET_CLASS_PATH.equals(internalClassName)) {
-                    if (inFlightTracked.get()) {
-                        IN_FLIGHT_INSTRUMENTED.set(true);
-                    } else {
+                    if (!inFlightTracked.get()) {
                         log.warn("requests_in_flight is not sent: no doService method found to instrument in %s.", internalClassName);
                     }
                 }
