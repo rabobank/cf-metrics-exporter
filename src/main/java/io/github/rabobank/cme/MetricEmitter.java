@@ -26,4 +26,8 @@ public interface MetricEmitter {
      */
     default void emitGauges(List<Gauge> gauges) {
     }
+
+    default boolean supportsGauges() {
+        return false;
+    }
 }
