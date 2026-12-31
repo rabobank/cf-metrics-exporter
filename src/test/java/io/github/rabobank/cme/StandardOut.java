@@ -27,7 +27,7 @@ final class StandardOut {
 
     static String capture(Runnable action) {
         PrintStream original = System.out;
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(1024);
         System.setOut(new PrintStream(bytes, true, StandardCharsets.UTF_8));
         try {
             action.run();
