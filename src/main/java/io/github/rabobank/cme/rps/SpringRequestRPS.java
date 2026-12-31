@@ -84,7 +84,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
                 log.info("Retransforming already loaded class '%s'", name);
                 instrumentation.retransformClasses(loaded);
             } catch (Exception ex) {
-                log.error("Failed to retransform class %s: %s", name, ex);
+                log.error("Failed to retransform class %s.", ex, name);
             }
         }
     }
@@ -301,7 +301,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
                 }
                 return transformed;
             } catch (Exception | LinkageError t) {
-                log.error("Failed to transform class %s, it is left unchanged: %s", internalClassName, t);
+                log.error("Failed to transform class %s, it is left unchanged.", t, internalClassName);
                 return null;
             }
         }

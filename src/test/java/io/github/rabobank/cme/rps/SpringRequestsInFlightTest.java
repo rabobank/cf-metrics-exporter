@@ -16,6 +16,7 @@
 package io.github.rabobank.cme.rps;
 
 import io.github.rabobank.cme.Gauge;
+import io.github.rabobank.cme.Logger;
 import io.github.rabobank.cme.StandardOut;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
@@ -55,6 +56,31 @@ class SpringRequestsInFlightTest implements Opcodes {
 
         assertEquals(List.of(1), seen);
         assertEquals(0, SpringRequestRPS.requestsInFlight());
+    }
+
+    @Test
+    void countsOverlappingRequests() throws Exception {
+        Method doService = transformedDoService(true);
+        Object servlet = newInstance(doService);
+        List<Integer> seen = new ArrayList<>();
+        Runnable inner = () -> seen.add(SpringRequestRPS.requestsInFlight());
+        Runnable outer = () -> {
+            invoke(doService, servlet, inner);
+            seen.add(SpringRequestRPS.requestsInFlight());
+        };
+
+        doService.invoke(servlet, outer, 1L);
+
+        assertEquals(List.of(2, 1), seen);
+        assertEquals(0, SpringRequestRPS.requestsInFlight());
+    }
+
+    private static void invoke(Method doService, Object servlet, Runnable request) {
+        try {
+            doService.invoke(servlet, request, 1L);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
@@ -144,6 +170,7 @@ class SpringRequestsInFlightTest implements Opcodes {
 
     @Test
     void logsAndLeavesClassUnchangedWhenItCannotBeRead() {
+        Logger.enableDebug();
         byte[] tooNew = dispatcherServlet();
         tooNew[7] = 99; // class file major version
         List<byte[]> result = new ArrayList<>();
@@ -153,6 +180,7 @@ class SpringRequestsInFlightTest implements Opcodes {
 
         assertNull(result.get(0));
         assertTrue(output.contains("Failed to transform class " + DISPATCHER_SERVLET), output);
+        assertTrue(output.contains("\tat org.objectweb.asm.ClassReader"), output);
     }
 
     private static void forgetRequests() throws Exception {
