@@ -231,6 +231,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
                 // application class loading (getCommonSuperClass). We also expand frames in
                 // the reader/accept path to satisfy LocalVariablesSorter/AdviceAdapter.
                 ClassWriter classWriter = new ClassWriter(classReader, ClassWriter.COMPUTE_MAXS);
+                AtomicBoolean inFlightTracked = new AtomicBoolean(false);
                 ClassVisitor classVisitor = new ClassVisitor(Opcodes.ASM9, classWriter) {
                     private boolean injected;
 
@@ -261,6 +262,7 @@ public class SpringRequestRPS implements RequestsPerSecond {
                                     if (track) {
                                         invokeCounter("requestStarted");
                                         mv.visitLabel(bodyStart);
+                                        inFlightTracked.set(true);
                                     }
                                 }
 
@@ -318,7 +320,11 @@ public class SpringRequestRPS implements RequestsPerSecond {
                 classReader.accept(classVisitor, ClassReader.EXPAND_FRAMES);
                 byte[] transformed = classWriter.toByteArray();
                 if (trackInFlight && DISPATCHER_SERVLET_CLASS_PATH.equals(internalClassName)) {
-                    IN_FLIGHT_INSTRUMENTED.set(true);
+                    if (inFlightTracked.get()) {
+                        IN_FLIGHT_INSTRUMENTED.set(true);
+                    } else {
+                        log.warn("requests_in_flight is not sent: no doService method found to instrument in %s.", internalClassName);
+                    }
                 }
                 return transformed;
             } catch (Exception | LinkageError t) {

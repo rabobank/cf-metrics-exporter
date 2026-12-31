@@ -89,6 +89,17 @@ class SpringRequestsInFlightTest implements Opcodes {
     }
 
     @Test
+    void noGaugeAndAWarningWhenThereIsNoDoServiceToInstrument() throws Exception {
+        forgetInstrumentation();
+
+        String output = StandardOut.capture(() -> new SpringRequestRPS.SpringRequestRpsTransformer(true)
+                .transform(null, DISPATCHER_SERVLET, null, null, dispatcherServletWithAbstractDoService()));
+
+        assertEquals(List.of(), SpringRequestRPS.requestsInFlightGauges());
+        assertTrue(output.contains("requests_in_flight is not sent"), output);
+    }
+
+    @Test
     void logsAndLeavesClassUnchangedWhenItCannotBeRead() {
         byte[] tooNew = dispatcherServlet();
         tooNew[7] = 99; // class file major version
@@ -117,6 +128,14 @@ class SpringRequestsInFlightTest implements Opcodes {
         Class<?> type = new SpringRequestRpsTransformerTest.TestClassLoader()
                 .define(DISPATCHER_SERVLET.replace('/', '.'), transformed);
         return type.getDeclaredMethod("doService", Runnable.class, long.class);
+    }
+
+    private static byte[] dispatcherServletWithAbstractDoService() {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(V11, ACC_PUBLIC | ACC_ABSTRACT, DISPATCHER_SERVLET, null, "java/lang/Object", null);
+        cw.visitMethod(ACC_PUBLIC | ACC_ABSTRACT, "doService", "(Ljava/lang/Runnable;J)V", null, null).visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 
     // public void doService(Runnable request, long ignored) { request.run(); }
